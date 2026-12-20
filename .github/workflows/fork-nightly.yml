@@ -1,0 +1,74 @@
+name: Fork nightly
+
+# A personal build for this fork, started by hand. It is NOT the project's Nightly (nightly.yml):
+# that one publishes to the author's own release repository and compiles in the author's telemetry
+# endpoints, neither of which a fork has. This one builds the same package (RELEASE=1,
+# FLAVOR=nightly, so id `com.beb.plxnative.nightly`, installed beside the stable and debug apps) and
+# stops there: the .ipk is an artifact of the run, nothing is published and nothing is tagged.
+#
+# No telemetry: the endpoints come from repository variables this fork does not define, and the
+# Makefile compiles telemetry out when they are empty. The on-screen FPS counter and the /tmp
+# trigger surface (`devtools`, `devtriggers`) are dropped by RELEASE=1, as in every shipped build.
+# Settings pages are the same as the debug build's: none of them is behind those two features.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-nightly
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ARM build + package
+    # webosbrew publishes its NDK for Linux only as aarch64, so the runner must be arm64
+    # (.github/actions/webos-ndk).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned Rust and the armv7 target
+        uses: ./.github/actions/rust-toolchain
+
+      - id: ndk
+        uses: ./.github/actions/webos-ndk
+
+      - id: date
+        run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Build + package
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+          RELEASE: "1"
+          FLAVOR: nightly
+          PLX_NIGHTLY_DATE: ${{ steps.date.outputs.date }}
+          # Declared empty on purpose: a build with no endpoints compiles telemetry out.
+          PLX_SENTRY_DSN: ""
+          PLX_POSTHOG_KEY: ""
+          PLX_SENTRY_DSN_DEV: ""
+          PLX_POSTHOG_KEY_DEV: ""
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)"
+          make ipk
+          # Prove the flags took, the way build-package.yml does: a stale RELEASE= would ship a
+          # build with the counter and the trigger surface in it.
+          [ "$(python3 ci/check-package.py --print-build-config pkg/.build-config)" = release ] \
+            || { echo "::error::RELEASE=1 did not take — pkg/.build-config says [$(cat pkg/.build-config)]"; exit 1; }
+          ls -l pkg/*.ipk
+          test "$(ls pkg/*.ipk | wc -l)" = 1
+          case "$(ls pkg/*.ipk)" in
+            *com.beb.plxnative.nightly_*) ;;
+            *) echo "::error::the package is not the nightly id: $(ls pkg/*.ipk)"; exit 1 ;;
+          esac
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plxnative-nightly-${{ steps.date.outputs.date }}-${{ github.sha }}
+          path: pkg/*.ipk
+          retention-days: 90
+          if-no-files-found: error
