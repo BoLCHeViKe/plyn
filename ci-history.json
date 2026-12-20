@@ -1,9 +1,11 @@
-{"updated":"2026-12-20T21:55:03Z",
+{"updated":"2026-12-20T22:07:59Z",
 "ci":[
-{"id":50683872216,"at":"2026-12-20T21:43:15Z","sha":"5c4f7855d","title":"Home poll: read the visible page through top_arg, the accessor the rest of the app uses","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which gates apply":5,"armv7 cross-build and artifact assertions":394,"host harness tests":206,"host python/shell/C gates":377,"host unit tests (default features)":394,"host unit tests (hostsim)":341,"host lint + type-checks":242,"cross-build (armv7) + artifact assertions":4,"host checks (NOT a device gate)":3}}
+{"id":50683872216,"at":"2026-12-20T21:43:15Z","sha":"5c4f7855d","title":"Home poll: read the visible page through top_arg, the accessor the rest of the app uses","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which gates apply":5,"armv7 cross-build and artifact assertions":394,"host harness tests":206,"host python/shell/C gates":377,"host unit tests (default features)":394,"host unit tests (hostsim)":341,"host lint + type-checks":242,"cross-build (armv7) + artifact assertions":4,"host checks (NOT a device gate)":3}},
+{"id":50685301853,"at":"2026-12-20T21:57:06Z","sha":"3543516d0","title":"CH+/CH- jump, PLAY on a card, Home Continue Watching poll","pr":1,"conclusion":"success","attempt":1,"jobs":{"which gates apply":5,"host unit tests (hostsim)":334,"host lint + type-checks":273,"host unit tests (default features)":609,"host python/shell/C gates":320,"armv7 cross-build and artifact assertions":547,"host harness tests":233,"cross-build (armv7) + artifact assertions":3,"host checks (NOT a device gate)":2}}
 ],
 "sim":[
-{"id":50683872267,"at":"2026-12-20T21:43:15Z","sha":"5c4f7855d","title":"Home poll: read the visible page through top_arg, the accessor the rest of the app uses","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux tests against bundled FFmpeg and ASS":323,"which macOS simulator gates apply":9,"Linux simulator build + launch":689,"Windows launcher syntax":21}}
+{"id":50683872267,"at":"2026-12-20T21:43:15Z","sha":"5c4f7855d","title":"Home poll: read the visible page through top_arg, the accessor the rest of the app uses","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux tests against bundled FFmpeg and ASS":323,"which macOS simulator gates apply":9,"Linux simulator build + launch":689,"Windows launcher syntax":21}},
+{"id":50685301818,"at":"2026-12-20T21:57:06Z","sha":"3543516d0","title":"CH+/CH- jump, PLAY on a card, Home Continue Watching poll","pr":1,"conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":24,"which macOS simulator gates apply":5,"Linux tests against bundled FFmpeg and ASS":275,"Linux simulator build + launch":471,"macOS simulator build + launch":623}}
 ],
 "nightly":[],
 "cancelled":{},
