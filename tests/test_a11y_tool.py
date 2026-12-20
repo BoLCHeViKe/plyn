@@ -619,7 +619,7 @@ class SubjectBearing(unittest.TestCase):
         "screens/src/item_menu.rs": ("itemmenu.*",),
         "screens/src/item_menu/watchlist.rs": ("itemmenu.*",),   # a Catalog menu's rows have no key: unpressable
         "screens/src/registry.rs": ("itemmenu.*",),   # Filmography's add-only menu opens from a captured catalog ID.
-        "screens/src/library/recommended.rs": ("*.card.*",),
+        "screens/src/library/mod.rs": ("*.card.*",),   # play_request builds the Play every Library card press asks
         "screens/src/livetv.rs": ("*.card.*",),
         "screens/src/player/mod.rs": PLAYER_WORDS + ("player.room.play_anyway",),
         "screens/src/watch_party.rs": ("watch-party.watch",),

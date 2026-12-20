@@ -174,6 +174,52 @@ fn ok_on_a_collection_card_requests_its_page() {
         "OK on a collection opens it, never plays it");
 }
 
+/// The remote's PLAY key as the loop delivers it: a key the machine layer calls `Other`, named by its `wcode`.
+fn play_key_event<H: Host>(edge: plx_machine::machine::Edge) -> ScreenEvent<H> {
+    ScreenEvent::Input(plx_machine::machine::InputEvent {
+        at: plx_machine::machine::Tick::default(),
+        source: plx_machine::machine::Source::Sdl,
+        kind: plx_machine::machine::InputKind::Key {
+            key: plx_machine::machine::Key::Other,
+            sym: 0,
+            wcode: plx_ui::consts::WCODE_PLAY,
+            edge,
+            at_edge: false,
+        },
+    })
+}
+
+/// **PLAY on a grid card asks to play it, and on anything else asks nothing.** OK on a card opens its page;
+/// the PLAY key asks for the app's Play (a film resumes, a show plays its next episode). A held or released
+/// PLAY, and PLAY on a header control, ask for nothing.
+#[test]
+fn the_play_key_on_a_grid_card_asks_to_play_it() {
+    use plx_machine::machine::Edge;
+    let _guard = plx_base::testlock::serial();
+    let fixture = collections_fixture(36);
+    let mut page = fixture.screen();
+    page.initial = false;
+    let elem = page.pair.detail.elem_at(1).unwrap();
+    let run = |page: &mut LibraryScreen, focus: u32, edge: Edge| {
+        let mut output = Vec::new();
+        let mut present = plx_machine::present::Present::new();
+        let handled = page.step(&play_key_event(edge), &fixture.cx(Some(page.key(focus))),
+            &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present));
+        let requests: Vec<_> = output.into_iter().filter_map(|e| match e.fx { Fx::App(AppFx::Library(r)) => Some(r), _ => None }).collect();
+        (handled, requests)
+    };
+    let (handled, requests) = run(&mut page, elem, Edge::Down);
+    assert_eq!(handled, Handled::Yes);
+    assert!(matches!(requests.as_slice(), [LibraryReq::Play { rk, .. }] if rk == "50002"), "{requests:?}");
+    for edge in [Edge::Repeat, Edge::Up] {
+        let (_, requests) = run(&mut page, elem, edge);
+        assert!(requests.is_empty(), "{edge:?}");
+    }
+    let (handled, requests) = run(&mut page, SORTFILTER, Edge::Down);
+    assert_eq!(handled, Handled::No, "a header control is not playable");
+    assert!(requests.is_empty());
+}
+
 /// The hold hint teaches a hold that opens an item menu; a hold on a collection card opens
 /// nothing (`app/content.rs` drops the menu unless `item_menu::has_actions`), so the hint must not
 /// stand there and must not spend the kind's one showing.

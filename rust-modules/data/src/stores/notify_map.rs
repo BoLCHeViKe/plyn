@@ -64,6 +64,10 @@
 //! read owes one more re-list. The server's other sections, and a section left while a re-list is
 //! outstanding, forget their pages.
 //!
+//! **Home also polls, as a backstop.** A server need not announce every client's playback (a phone's `stopped`
+//! can go unannounced), so while Home is the page on top it owes each server one quiet refetch of its Home source
+//! every [`HOME_POLL_FRAMES`] (30 s), spent through the same gate and spacing as a `stopped` session's.
+//!
 //! **Owed work is spent only when [`Stores::reread_allowed`]** (not under the player, not while a
 //! recording or replay is armed). Until then it is queued, not dropped, and coalesced.
 //!
@@ -87,6 +91,13 @@ pub const MAX_SESSIONS: usize = 64;
 /// The least spacing between two library re-matches of one `(server, kind)`, in pumped frames: the
 /// quiet-refetch spacing of a Home source (`pms::QUIET_SPACING_S`).
 pub const LIBRARY_SPACING_FRAMES: u64 = crate::pms::QUIET_SPACING_S as u64 * FRAMES_PER_S;
+
+/// How often a visible Home asks its servers for a fresh quiet read of its source, in pumped frames: 30 s. The feed's
+/// `playing`/`stopped` hints are the fast path, but a server need not send them (a phone's session can go
+/// unannounced), so Home never relies on them alone: this beat is the backstop. One small quiet read per
+/// server, only while Home is on top, never under the player (`Stores::reread_allowed`), and spaced like any
+/// other quiet refetch (`pms::QUIET_SPACING_S`).
+pub const HOME_POLL_FRAMES: u64 = 30 * FRAMES_PER_S;
 
 /// How long a server's feed must have been free of library entries before the refreshes those
 /// entries owe are made, in pumped frames: 10 s.
@@ -252,6 +263,9 @@ pub struct NotifyMap {
     /// `((server, sessionKey), (ratingKey, state))`, least recently seen first.
     last_state: Vec<((ServerId, String), (String, PlayState))>,
     owed: Owed,
+    /// The frame Home's backstop poll last ran, or the last frame Home was NOT on top (so the beat is counted from
+    /// the moment Home comes back into view, never owed at once for the time it was covered).
+    home_polled: u64,
     /// The library entries each server's feed delivered that are not yet spent. This is the only
     /// place the server-list refreshes they owe wait (never in `owed`, which a `stopped` session
     /// spends at once), and the Watchlist re-matches below wait with it.
@@ -388,13 +402,15 @@ fn watch_kind(kind: LibraryKind) -> WatchKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown {
     pub home: bool,
+    /// Home is the page on top (nothing covers it): the only time its backstop poll ([`HOME_POLL_FRAMES`]) runs.
+    pub home_visible: bool,
     pub library: bool,
     pub search: bool,
     pub watchlist: bool,
 }
 
 impl Shown {
-    pub const ALL: Self = Self { home: true, library: true, search: true, watchlist: true };
+    pub const ALL: Self = Self { home: true, home_visible: false, library: true, search: true, watchlist: true };
 }
 
 /// What the pages hold: the stores' enumerated cards, and the items of the Detail pages on the stack.
@@ -472,6 +488,7 @@ impl Stores {
     ) -> Spent {
         let _step = plx_base::step::StepScope::enter();
         self.notify_map.frame += 1;
+        self.poll_home(shown, clients);
         for (sid, _epoch) in &out.resynced {
             self.notify_map.forget_server(*sid);
             // Whatever the library did during the gap was missed.
@@ -623,6 +640,25 @@ impl Stores {
             owed.refetch(sid);
             owed.invalidate(sid);
             push_unique(&mut owed.listings, sid);
+        }
+    }
+
+    /// **Home's backstop poll.** The feed's `stopped` hint is the fast path, but a server need not send one for
+    /// every client (a phone's session can go unannounced, and Continue Watching then stays stale until the
+    /// viewer opens something and comes back). While Home is on top, every [`HOME_POLL_FRAMES`] it owes each
+    /// server one quiet refetch of its Home source: the same owe a `stopped` session makes, spent through the
+    /// same gate (`reread_allowed`) and spacing, so it never runs under the player and never moves focus or scroll.
+    fn poll_home(&mut self, shown: Shown, clients: &plx_plex::plex::ClientKeys) {
+        let frame = self.notify_map.frame;
+        if !shown.home_visible {
+            self.notify_map.home_polled = frame;
+            return;
+        }
+        if frame.saturating_sub(self.notify_map.home_polled) >= HOME_POLL_FRAMES {
+            self.notify_map.home_polled = frame;
+            for sid in clients.slots() {
+                self.notify_map.owed.refetch(sid);
+            }
         }
     }
 

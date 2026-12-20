@@ -1048,6 +1048,16 @@ impl LibraryScreen {
         }
     }
 
+    /// **The PLAY key on the card the focus rests on**: the app's Play for it (a film resumes, a show plays its
+    /// next episode, a collection opens), without opening its page first. Nothing but a card answers it.
+    fn play_focused<H: LibraryLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        let Some(key) = cx.focus.current else { return Handled::No };
+        let Some(item) = self.focused_item(Some(key), cx).filter(|item| !item.rk.is_empty()) else { return Handled::No };
+        self.provisional = None;
+        fx.push(Fx::App(AppFx::Library(play_request(item))));
+        Handled::Yes
+    }
+
     fn activate<H: LibraryLike>(&mut self, elem: u32, held: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         // Every activation path (OK, a click, a hold, a scripted menu) is a choice made AT the seat,
         // and none of them moves focus, so no `FocusMoved` will release it.
@@ -1649,6 +1659,11 @@ impl LibraryScreen {
                         return self.command(LibraryCmd::Page(dir), cx, fx);
                     }
                 }
+                if let InputKind::Key { key, sym, wcode, edge: Edge::Down, at_edge: false } = input.kind {
+                    if matches!(plx_ui::consts::classify_input(key, sym, wcode), plx_ui::consts::Key::Play) {
+                        return self.play_focused(cx, fx);
+                    }
+                }
                 if let InputKind::Key { key: Key::Back, edge: Edge::Down, .. } = input.kind {
                     return self.back(cx, fx);
                 }
@@ -1656,6 +1671,16 @@ impl LibraryScreen {
             _ => {}
         }
         Handled::No
+    }
+}
+
+/// **The Library family's Play on a card** (`LibraryReq::Play`): the point the card resumes at, so the app's
+/// Play starts it there. One spelling for OK on a deck card under the Play setting and for the PLAY key.
+pub(crate) fn play_request(item: &plx_data::pms::PmsMovie) -> LibraryReq {
+    LibraryReq::Play {
+        sid: item.sid,
+        rk: item.rk.clone(),
+        resume_ns: plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000),
     }
 }
 
