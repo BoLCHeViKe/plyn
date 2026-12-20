@@ -2409,7 +2409,9 @@ impl HomeScreen {
         Handled::Yes
     }
 
-    fn activate<H: HomeLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+    /// OK / a click on `elem`. `play` is the PLAY key: a card or the billboard starts its title
+    /// (resuming it, or a show's next episode, as the app's Play does) whatever OK would do there.
+    fn activate<H: HomeLike>(&mut self, elem: u32, play: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
         if let Some(req) = crate::registry::room_press(elem) {
             fx.push(Fx::App(AppFx::Loop(req)));
             return;
@@ -2445,7 +2447,7 @@ impl HomeScreen {
             return;
         };
         let (item, req) = match located {
-            Located::Hero(0) => {
+            Located::Hero(slot) if slot == 0 || (play && slot <= 2) => {
                 let Some(item) = self.selected_hero(view).map(|h| h.item) else {
                     return;
                 };
@@ -2512,11 +2514,12 @@ impl HomeScreen {
                     })));
                     return;
                 }
-                if self
-                    .rows
-                    .get(row)
-                    .is_some_and(|h| h.identity == HomeHubIdentity::ContinueWatching)
-                    && H::screen_inputs(cx).preference::<plx_plex::plex::session::DeckPressPref>().press_plays()
+                if play
+                    || (self
+                        .rows
+                        .get(row)
+                        .is_some_and(|h| h.identity == HomeHubIdentity::ContinueWatching)
+                        && H::screen_inputs(cx).preference::<plx_plex::plex::session::DeckPressPref>().press_plays())
                 {
                     let resume_ns =
                         plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000);
@@ -3976,13 +3979,28 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                 {
                     // the click that brought a partly shown card into view does not open it
                     if self.reveal_press.take() != Some(elem) {
-                        self.activate(elem, cx, fx);
+                        self.activate(elem, false, cx, fx);
                     }
                 }
                 Handled::Yes
             }
             ScreenEvent::Activate(elem) => {
-                self.activate(*elem, cx, fx);
+                self.activate(*elem, false, cx, fx);
+                Handled::Yes
+            }
+            // **The PLAY key starts the title under the focus**: the billboard's, or a card's, from any
+            // shelf (resume a film, a show's next episode), without opening its page first.
+            ScreenEvent::Input(InputEvent {
+                kind: InputKind::Key { key, sym, wcode, edge: Edge::Down, at_edge: false },
+                ..
+            }) if matches!(classify_input(*key, *sym, *wcode), plx_ui::consts::Key::Play) => {
+                let Some(elem) = cx.focus.current.filter(|k| k.entry == self.entry).map(|k| k.elem) else {
+                    return Handled::No;
+                };
+                if !matches!(self.locate(self.activation_elem(elem)), Some(Located::Hero(_) | Located::Item(..))) {
+                    return Handled::No;
+                }
+                self.activate(elem, true, cx, fx);
                 Handled::Yes
             }
             ScreenEvent::PressHold(_) => self.emit_item_menu(cx, fx),

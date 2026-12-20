@@ -2484,6 +2484,68 @@ fn continue_watching_commit_follows_the_setting_while_an_ordinary_shelf_opens_de
     assert!(has_home(&detail, |r| matches!(r, HomeReq::Detail { rk, .. } if rk == "1")));
 }
 
+/// The remote's PLAY key as the loop delivers it: a key the machine layer calls `Other`, named by its
+/// `wcode`.
+fn play_key(edge: Edge) -> ScreenEvent<TestHost> {
+    ScreenEvent::Input(plx_machine::machine::InputEvent {
+        at: Tick::default(),
+        source: Source::Sdl,
+        kind: plx_machine::machine::InputKind::Key {
+            key: plx_machine::machine::Key::Other,
+            sym: 0,
+            wcode: plx_ui::consts::WCODE_PLAY,
+            edge,
+            at_edge: false,
+        },
+    })
+}
+
+/// **PLAY on a card plays it, whatever OK would do there.** On Continue Watching under "Open details", and
+/// on an ordinary shelf (where OK always opens the page), the PLAY key asks for the same typed play OK
+/// asks for under the Play setting, and no page.
+#[test]
+fn the_play_key_on_a_card_plays_it_where_ok_would_open_the_page() {
+    use plx_media::route::DeckPress;
+    let _guard = plx_base::testlock::serial();
+    let _press = deck_press_is(DeckPress::Details);
+    let mut state = plx_data::pms::PmsState::default();
+    let adapter = std::sync::Arc::new(plx_data::pms::PmsAdapter::default());
+    plx_data::pms::seed_for_test(&mut state, &adapter, 2, plx_data::pms::HubState::Ready);
+    let snapshot = plx_data::pms::hubs_snapshot(&state);
+    let mut s = screen(snapshot.view());
+    let card = first_card(&s);
+    for (what, identity) in [
+        ("a Continue Watching card", None),
+        ("an ordinary shelf's card", Some(HomeHubIdentity::Key { sid: plx_plex::plex::ServerId::UNSET, key: "/hubs/recent".into() })),
+    ] {
+        if let Some(identity) = identity { s.rows[0].identity = identity; }
+        let (handled, out, _) = step(&mut s, snapshot.view(), Some(card), &play_key(Edge::Down));
+        assert_eq!(handled, Handled::Yes, "{what}");
+        assert!(has_home(&out, |r| matches!(r, HomeReq::Play { rk, .. } if rk == "1")), "{what}: plays the card");
+        assert!(!has_home(&out, |r| matches!(r, HomeReq::Detail { .. })), "{what}: opens no page");
+    }
+}
+
+/// A held PLAY, its release, and PLAY on something that is not a card (a tab pill) start nothing.
+#[test]
+fn the_play_key_starts_one_play_and_nothing_off_a_card() {
+    let _guard = plx_base::testlock::serial();
+    let mut state = plx_data::pms::PmsState::default();
+    let adapter = std::sync::Arc::new(plx_data::pms::PmsAdapter::default());
+    plx_data::pms::seed_for_test(&mut state, &adapter, 2, plx_data::pms::HubState::Ready);
+    let snapshot = plx_data::pms::hubs_snapshot(&state);
+    let mut s = screen(snapshot.view());
+    let card = first_card(&s);
+    for edge in [Edge::Repeat, Edge::Up] {
+        let (_, out, _) = step(&mut s, snapshot.view(), Some(card), &play_key(edge));
+        assert!(!has_home(&out, |_| true), "{edge:?} asks for nothing");
+    }
+    let pill = FocusKey { entry: s.entry, elem: STRIP_MOVIES_ELEM };
+    let (handled, out, _) = step(&mut s, snapshot.view(), Some(pill), &play_key(Edge::Down));
+    assert_eq!(handled, Handled::No, "a tab pill is not playable");
+    assert!(!has_home(&out, |_| true));
+}
+
 #[test]
 fn ok_on_a_live_tv_channel_tunes_it_and_holding_it_opens_no_item_menu() {
     let _guard = plx_base::testlock::serial();
@@ -2635,7 +2697,7 @@ fn captured_preference_commit(inputs: &crate::registry::ScreenInputs) -> bool {
     context.views.2 = inputs;
     let mut out = Vec::new();
     let mut present = plx_machine::present::Present::new();
-    page.activate(card.elem, &context, &mut Effects::new(&mut out,
+    page.activate(card.elem, false, &context, &mut Effects::new(&mut out,
         plx_machine::machine::MachineId::Instance(InstanceId(9)), &mut present));
     has_home(&out, |request| matches!(request, HomeReq::Play { .. }))
 }
