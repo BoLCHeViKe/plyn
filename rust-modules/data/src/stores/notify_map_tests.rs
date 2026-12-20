@@ -1082,3 +1082,27 @@ fn a_library_wait_that_ends_under_the_player_is_spent_when_the_network_is_releas
     assert_eq!(quiet_tally(&mut stores, 1), Tally::ONE_OF_EACH, "the pump the network frees up");
     assert!(stores.notify_owed_for_test().is_empty());
 }
+
+#[test]
+fn a_visible_home_is_refetched_on_a_slow_beat_and_a_covered_one_is_not() {
+    use super::notify_map::HOME_POLL_FRAMES;
+    let _g = plx_base::testlock::serial();
+    let mut stores = Stores::default();
+    let visible = Shown { home: true, home_visible: true, ..Default::default() };
+    let covered = Shown { home: true, home_visible: false, ..Default::default() };
+    // one server the account holds: the poll asks the servers the client keys name
+    let keys = plx_plex::plex::ClientKeys::from_keys([(SID, plx_plex::plex::ClientKey { instance: 1, token: 1, grant: 1 })]);
+    let beats = |stores: &mut Stores, shown: Shown, frames: u64| -> usize {
+        (0..frames).map(|_| {
+            let dir = DirectorySnapshot::default();
+            let spent = stores.notify_map(&NotifyOut::default(), &[], shown, dir.view(), &keys);
+            stores.watchlist.dispatch_jobs_for_test();
+            spent.refetched.len()
+        }).sum()
+    };
+    assert_eq!(beats(&mut stores, covered, HOME_POLL_FRAMES * 3), 0, "a Home under another page is not polled");
+    assert_eq!(beats(&mut stores, visible, HOME_POLL_FRAMES - 1), 0, "nothing before the beat is due");
+    assert_eq!(beats(&mut stores, visible, 1), 1, "the beat asks the server once");
+    assert_eq!(beats(&mut stores, visible, HOME_POLL_FRAMES - 1), 0, "and then waits a whole beat");
+    assert_eq!(beats(&mut stores, visible, 1), 1, "and asks again");
+}

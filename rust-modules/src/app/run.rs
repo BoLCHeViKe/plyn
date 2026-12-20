@@ -4604,7 +4604,7 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
         let content: Vec<plx_screens::registry::ContentArg> = app.pages.nav.tabs.stack.entries.iter()
             .filter_map(|e| match &e.arg { AppArg::Content(c) => Some(c.clone()), _ => None })
             .collect();
-        let shown = app.pages.nav.tabs.stack.entries.iter().fold(
+        let mut shown = app.pages.nav.tabs.stack.entries.iter().fold(
             plx_data::stores::notify_map::Shown::default(), |mut shown, e| {
                 match e.arg {
                     AppArg::Home => shown.home = true,
@@ -4615,6 +4615,8 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
                 }
                 shown
             });
+        // Home's backstop poll (`notify_map::HOME_POLL_FRAMES`) runs only while Home is the page on top.
+        shown.home_visible = matches!(app.pages.nav.tabs.stack.entries.last().map(|e| &e.arg), Some(AppArg::Home));
         let (resynced, endpoints) = app.runtime.bridge(&mut app.bridge).notify_pump(&content, shown);
         super::bridge::execute_endpoint_outcomes(&mut app.pages, endpoints);
         if resynced {
