@@ -944,6 +944,15 @@ impl RecommendedScreen {
         self.relayout(Some(key));
     }
 
+    /// **The PLAY key on the card the focus rests on**: the app's Play for it, on any shelf and under either
+    /// Continue Watching setting. Nothing but a card answers it.
+    fn play_focused<H: LibraryLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        let Some(key) = cx.focus.current else { return Handled::No };
+        let Some(item) = self.focused_item(Some(key), cx).filter(|item| !item.rk.is_empty()) else { return Handled::No };
+        fx.push(Fx::App(AppFx::Library(super::play_request(item))));
+        Handled::Yes
+    }
+
     fn activate<H: LibraryLike>(&mut self, elem: u32, held: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         if elem == CRUMB_ELEM {
             // The crumb's root link: back to the library page below.
@@ -962,7 +971,7 @@ impl RecommendedScreen {
             let req = if held {
                 LibraryReq::ItemMenu { sid: item.sid, rk: item.rk.clone(), from_deck }
             } else if from_deck && H::screen_inputs(cx).preference::<plx_plex::plex::session::DeckPressPref>().press_plays() {
-                LibraryReq::Play { sid: item.sid, rk: item.rk.clone(), resume_ns: plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000) }
+                super::play_request(item)
             } else { LibraryReq::Detail { sid: item.sid, rk: item.rk.clone(), from_deck } };
             fx.push(Fx::App(AppFx::Library(req)));
             return Handled::Yes;
@@ -1126,6 +1135,11 @@ impl RecommendedScreen {
                 if let InputKind::Key { sym, wcode, edge: Edge::Down, .. } = input.kind {
                     if let Some(dir) = plx_ui::consts::page_dir(sym, wcode) {
                         return self.page(dir, cx, fx);
+                    }
+                }
+                if let InputKind::Key { key, sym, wcode, edge: Edge::Down, at_edge: false } = input.kind {
+                    if matches!(plx_ui::consts::classify_input(key, sym, wcode), plx_ui::consts::Key::Play) {
+                        return self.play_focused(cx, fx);
                     }
                 }
                 if let InputKind::Key { key: Key::Back, edge: Edge::Down, .. } = input.kind {

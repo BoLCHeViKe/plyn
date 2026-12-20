@@ -171,6 +171,77 @@ fn shelf_activate_and_hold_keep_the_deck_promise_and_engine_item_identity() {
     }
 }
 
+/// The remote's PLAY key as the loop delivers it: a key the machine layer calls `Other`, named by its `wcode`.
+fn play_key(edge: plx_machine::machine::Edge) -> ScreenEvent<TestHost> {
+    ScreenEvent::Input(plx_machine::machine::InputEvent {
+        at: Tick::default(),
+        source: plx_machine::machine::Source::Sdl,
+        kind: plx_machine::machine::InputKind::Key {
+            key: plx_machine::machine::Key::Other,
+            sym: 0,
+            wcode: plx_ui::consts::WCODE_PLAY,
+            edge,
+            at_edge: false,
+        },
+    })
+}
+
+/// **PLAY on a Recommended card asks to play it, under either Continue Watching setting.** On the deck
+/// shelf under "Open details" OK opens the page; PLAY plays. On a discovery shelf OK never plays; PLAY does.
+#[test]
+fn the_play_key_on_a_shelf_card_plays_it_under_either_setting() {
+    use plx_machine::machine::Edge;
+    let _guard = plx_base::testlock::serial();
+    let session = plx_plex::plex::session::TempSession::new("library-shelf-play-key");
+    session.watching("u-library-shelf-play-key");
+    let stores = plx_data::stores::Stores::default();
+    stores.browse.borrow_mut().seed_two_source_table_for_test();
+    let mut directory = plx_data::stores::browse::DirectorySnapshot::default();
+    stores.capture_seeded_browse_for_test(&mut directory, plx_plex::plex::current_server());
+    stores.browse_run_for_test(BrowseCmd::SetCur(0));
+    {
+        let mut browse = stores.browse.borrow_mut();
+        browse.seed_items_for_test(12);
+        browse.seed_shelves_for_test(0, &["movie.inprogress.1", "tv.recentlyreleased.1"], 3);
+        browse.seed_landscape_for_test(0, "Synthetic show");
+    }
+    let publication = stores.capture_seeded_browse_for_test(&mut directory, plx_plex::plex::current_server());
+    let listing = publication.listing;
+    let hubs = publication.section_hubs;
+    let entry = EntryId(84);
+    let owner = InputOwner::Entry(entry);
+    let mut engine = FocusEngine::new();
+    let mut page = RecommendedScreen::new(entry, InstanceId(21), SecKind::Movie);
+    for mode in [DeckPress::Details, DeckPress::Play] {
+        let inputs = Box::leak(Box::new(crate::registry::ScreenInputs {
+            preferences: Some(plx_plex::plex::session::ProfilePrefs { deck_press: Some(mode), ..Default::default() }),
+            ..Default::default()
+        }));
+        let cx = |engine: &FocusEngine<u32>| Cx::<TestHost> {
+            views: Views { inputs, listing: listing.view(), directory: directory.view(), hubs: hubs.view() },
+            tick: Tick::default(),
+            measure: &FixtureMeasure,
+            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            focus: engine.read(owner),
+            press: PressRead::default(),
+            owner,
+        };
+        page.sync(&cx(&engine));
+        for row in 0..2 {
+            let item = &hubs.view().shelves()[row].items[1];
+            let key = page.key(page.shelves[row].elems[1]);
+            engine.set(owner, key, Some(page.shelves[row].group), By::Restore);
+            let mut out = Vec::new();
+            let mut present = plx_machine::present::Present::new();
+            let handled = page.step(&play_key(Edge::Down), &cx(&engine),
+                &mut Effects::new(&mut out, MachineId::Instance(InstanceId(21)), &mut present));
+            assert_eq!(handled, Handled::Yes, "{mode:?} row {row}");
+            let requests: Vec<_> = out.into_iter().filter_map(|e| match e.fx { Fx::App(AppFx::Library(r)) => Some(r), _ => None }).collect();
+            assert_eq!(requests, vec![LibraryReq::Play { sid: item.sid, rk: item.rk.clone(), resume_ns: 0 }], "{mode:?} row {row}");
+        }
+    }
+}
+
 /// #205: a promoted collection shelf keeps its member cards and gains a linked heading — UP from a
 /// card reaches it, LEFT/RIGHT are inert, DOWN returns to that card, OK opens the collection, and
 /// the heading is a hover-focus pointer stop. Every other shelf keeps its plain heading.
