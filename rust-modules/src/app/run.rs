@@ -7508,6 +7508,56 @@ pub(in crate::app) mod lifecycle_regression_tests {
         check_rewind(true);
     }
 
+    /// **The physical PLAY key plays what Home has focused, where OK would open the page.** With the
+    /// billboard's Info button focused, OK asks for its page (`HomeReq::Detail`); the PLAY key, native or
+    /// hosted, reaches the Home page through the real ingress and asks the app to play the title, once, and
+    /// not for the page.
+    #[cfg(feature = "devtriggers")]
+    fn check_play_on_home(hosted: bool) {
+        use plx_machine::machine::{InputEvent, InputKind, Source, Tick};
+        use plx_screens::registry::HomeReq;
+        use plx_ui::consts::Action;
+        let _serial = plx_base::testlock::serial();
+        clock::set_replay(100);
+        let mut app = app();
+        let mut t = 0u32;
+        super::super::bridge::show_page(&mut app.pages, AppArg::Home);
+        app.runtime.bridge(&mut app.bridge).seed_hubs_for_test(3, plx_data::pms::HubState::Ready);
+        settle(&mut app, &mut t);
+        let focus = InputEvent {
+            at: Tick { ms: t + 16, dt_us: 16_000 },
+            source: Source::RemoteFifo,
+            kind: InputKind::ById { id: "home.hero.info".into(), press: None, expect: None },
+        };
+        step(&mut app, &mut t, vec![focus]);
+        settle(&mut app, &mut t);
+        let snapshot = app.pages.a11y_snapshot(&mut app.runtime.bridge(&mut app.bridge));
+        assert_eq!(snapshot.focused.as_deref(), Some("home.hero.info"), "premise: the billboard's Info is focused");
+        app.runtime.bridge(&mut app.bridge).take_observed_home_commands();
+        let mut fr = Frame::begin(&app.player.session, app.runtime.metadata_view());
+        let door = Door::of(hosted, 0, plx_ui::consts::WCODE_PLAY, Action::Play);
+        for down in [true, false] {
+            door_edge(&mut app, &mut fr, &door, down);
+            step(&mut app, &mut t, vec![]);
+        }
+        settle(&mut app, &mut t);
+        let asked: Vec<HomeReq> = app.runtime.bridge(&mut app.bridge).take_observed_home_commands()
+            .into_iter().map(|(_, request, _)| request).collect();
+        assert!(matches!(asked.as_slice(), [HomeReq::Play { .. }]), "hosted={hosted}: asked {asked:?}");
+    }
+
+    #[cfg(feature = "devtriggers")]
+    #[test]
+    fn native_key_effect_play_on_home_native_key_plays_the_focused_title() {
+        check_play_on_home(false);
+    }
+
+    #[cfg(feature = "devtriggers")]
+    #[test]
+    fn native_key_effect_play_on_home_hosted_action_plays_the_focused_title() {
+        check_play_on_home(true);
+    }
+
     /// The Library grid's focused cell `(row, col)`, read off the page on top.
     fn grid_cell(app: &App) -> Option<(usize, usize)> {
         app.pages.nav.top_page()?.inst.as_ref()?.screen.as_any()?
