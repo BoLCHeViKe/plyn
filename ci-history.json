@@ -1,8 +1,10 @@
-{"updated":"2026-12-20T21:50:44Z",
+{"updated":"2026-12-20T21:55:03Z",
 "ci":[
 {"id":50683872216,"at":"2026-12-20T21:43:15Z","sha":"5c4f7855d","title":"Home poll: read the visible page through top_arg, the accessor the rest of the app uses","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which gates apply":5,"armv7 cross-build and artifact assertions":394,"host harness tests":206,"host python/shell/C gates":377,"host unit tests (default features)":394,"host unit tests (hostsim)":341,"host lint + type-checks":242,"cross-build (armv7) + artifact assertions":4,"host checks (NOT a device gate)":3}}
 ],
-"sim":[],
+"sim":[
+{"id":50683872267,"at":"2026-12-20T21:43:15Z","sha":"5c4f7855d","title":"Home poll: read the visible page through top_arg, the accessor the rest of the app uses","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux tests against bundled FFmpeg and ASS":323,"which macOS simulator gates apply":9,"Linux simulator build + launch":689,"Windows launcher syntax":21}}
+],
 "nightly":[],
 "cancelled":{},
 "daily":[],
