@@ -4616,7 +4616,7 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
                 shown
             });
         // Home's backstop poll (`notify_map::HOME_POLL_FRAMES`) runs only while Home is the page on top.
-        shown.home_visible = matches!(app.pages.nav.tabs.stack.entries.last().map(|e| &e.arg), Some(AppArg::Home));
+        shown.home_visible = matches!(app.pages.top_arg(), Some(AppArg::Home));
         let (resynced, endpoints) = app.runtime.bridge(&mut app.bridge).notify_pump(&content, shown);
         super::bridge::execute_endpoint_outcomes(&mut app.pages, endpoints);
         if resynced {
