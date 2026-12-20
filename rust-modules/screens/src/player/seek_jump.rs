@@ -13,6 +13,14 @@ pub(super) fn seek_stays_hidden(ps: &plx_media::route::PlaybackSession, dismisse
             && player::seek_display_ns(ps).is_some())
 }
 
+/// How far the channel rocker jumps, as a share of the film's duration (CH+ forward, CH- back).
+pub(super) const CHANNEL_JUMP_PERCENT: i64 = 15;
+
+/// The signed jump of one CH+ / CH- press on a film `duration_ns` long.
+fn channel_step_ns(forward: bool, duration_ns: i64) -> i64 {
+    duration_ns.saturating_mul(CHANNEL_JUMP_PERCENT) / 100 * if forward { 1 } else { -1 }
+}
+
 /// One scrub step toward `forward`'s end of the bar.
 fn signed_step(forward: bool, interval: plx_plex::plex::session::SkipInterval) -> i64 {
     input::scrub_step_ns(interval) * if forward { 1 } else { -1 }
@@ -62,6 +70,26 @@ impl PlayerScreen {
         }
         self.publish();
         Some(target)
+    }
+
+    /// **CH+ / CH- (and PAGE UP / PAGE DOWN) on an ordinary film jump [`CHANNEL_JUMP_PERCENT`] of it**,
+    /// forward and back, through the same relative jump and burst as the other jump keys, so quick
+    /// presses accumulate and the target is clamped to the film. `true` when `sym`/`wcode` is the
+    /// rocker: its repeat and release are swallowed (a held key is one jump), and a page that has
+    /// taken the middle of the bar, or a film whose duration is unknown, jumps nothing. CH+ pages up
+    /// the screen but means forward, as on a live channel.
+    pub(super) fn channel_jump_key<H: AppLike>(&mut self, ps: &plx_media::route::PlaybackSession,
+        sym: u32, wcode: u32, edge: Edge, now: u32, fx: &mut Effects<'_, H>) -> bool {
+        let Some(dir) = consts::page_dir(sym, wcode) else { return false };
+        if edge != Edge::Down { return true; }
+        self.drop_transport_tap();
+        if self.hud.sections.any() && self.modal() { return true; }
+        let Some(duration) = plx_media::player::duration_ns(ps).filter(|dur| *dur > 0) else { return true };
+        let step = channel_step_ns(dir < 0, duration);
+        if let Some(target) = self.jump_by(ps, step, self.hud.visible_at_press, now) {
+            Self::ask(fx, PlayerReq::CommitSeek(target));
+        }
+        true
     }
 
     pub(super) fn jump_key<H: AppLike>(&mut self, ps: &plx_media::route::PlaybackSession,
@@ -181,6 +209,11 @@ mod tests {
     }
 
     fn key(ps: &plx_media::route::PlaybackSession, page: &mut PlayerScreen, sym: u32, edge: Edge, now: u32) -> Vec<PlayerReq> {
+        key_w(ps, page, sym, 0, edge, now)
+    }
+
+    /// [`key`] with a `wcode` too: the channel rocker arrives as one (`WCODE_CH_UP_KEY`).
+    fn key_w(ps: &plx_media::route::PlaybackSession, page: &mut PlayerScreen, sym: u32, wcode: u32, edge: Edge, now: u32) -> Vec<PlayerReq> {
         let cx = Cx {
             views: ps,
             tick: Tick::default(),
@@ -199,7 +232,7 @@ mod tests {
                 kind: InputKind::Key {
                     key: plx_machine::machine::Key::Other,
                     sym,
-                    wcode: 0,
+                    wcode,
                     edge,
                     at_edge: false,
                 },
@@ -213,6 +246,53 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// **CH+ and CH- jump 15 % of the film, forward and back.** On a
+    /// 100 s film at 40 s, CH+ (and PAGE UP, the same press) commits 55 s and CH- (PAGE DOWN) 25 s.
+    /// It does not depend on the D-pad option or on the skip interval, and it does not wait for the
+    /// key-up the way an FF/REW tap does.
+    #[test]
+    fn channel_rocker_jumps_a_fifth_of_the_film_either_way() {
+        let _g = plx_base::testlock::serial();
+        let playback = PlaybackFixture::new();
+        super::super::overlay_tests::set_dpad_input(InstantDpadSeeking::Off);
+        let _interval = super::super::overlay_tests::SkipIntervalGuard::set(plx_media::route::SkipInterval::Seconds30);
+        for (sym, wcode, target, what) in [
+            (0, consts::WCODE_CH_UP_KEY, 55_000_000_000, "CH+"),
+            (0, consts::WCODE_CH_DOWN_KEY, 25_000_000_000, "CH-"),
+            (consts::SDLK_PAGEUP, 0, 55_000_000_000, "PAGE UP"),
+            (consts::SDLK_PAGEDOWN, 0, 25_000_000_000, "PAGE DOWN"),
+        ] {
+            let mut page = PlayerScreen::new(EntryId(9), plx_appkit::player_hud::loaded::classic_for_test());
+            assert_eq!(key_w(&playback.session, &mut page, sym, wcode, Edge::Down, 1_000),
+                vec![PlayerReq::CommitSeek(target)], "{what}");
+        }
+    }
+
+    /// A held rocker is one jump, and its release asks for nothing.
+    #[test]
+    fn channel_rocker_hold_and_release_ask_for_no_more_jumps() {
+        let _g = plx_base::testlock::serial();
+        let playback = PlaybackFixture::new();
+        let mut page = PlayerScreen::new(EntryId(9), plx_appkit::player_hud::loaded::classic_for_test());
+        assert_eq!(key_w(&playback.session, &mut page, 0, consts::WCODE_CH_UP_KEY, Edge::Down, 1_000).len(), 1);
+        for edge in [Edge::Repeat, Edge::Repeat, Edge::Up] {
+            assert!(key_w(&playback.session, &mut page, 0, consts::WCODE_CH_UP_KEY, edge, 1_100).is_empty(), "{edge:?}");
+        }
+    }
+
+    /// Quick presses accumulate from the playhead like the FF burst: 40 s, +15 s, +15 s.
+    #[test]
+    fn channel_rocker_presses_in_one_burst_accumulate() {
+        let _g = plx_base::testlock::serial();
+        let playback = PlaybackFixture::new();
+        let mut page = PlayerScreen::new(EntryId(9), plx_appkit::player_hud::loaded::classic_for_test());
+        for (at, target) in [(1_000, 55_000_000_000), (1_300, 70_000_000_000)] {
+            assert_eq!(key_w(&playback.session, &mut page, 0, consts::WCODE_CH_UP_KEY, Edge::Down, at),
+                vec![PlayerReq::CommitSeek(target)]);
+            key_w(&playback.session, &mut page, 0, consts::WCODE_CH_UP_KEY, Edge::Up, at + 40);
+        }
     }
 
     #[test]

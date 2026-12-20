@@ -1168,6 +1168,12 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                                 return handled;
                             }
                         }
+                        // CH+ / CH- on an ordinary film jump a share of it (`seek_jump.rs`).
+                        if !*at_edge && !plx_media::route::is_live(ps) && !player_hud::readout_owns_frame(self.busy)
+                            && self.channel_jump_key(ps, *sym, *wcode, *edge, input.at.ms, fx)
+                        {
+                            return Handled::Yes;
+                        }
                         self.handle_key(
                             ps, cx.measure, classified, *edge, *at_edge, input.at.ms,
                             focused, self.focused_command(focused), fx, H::metadata(cx),
