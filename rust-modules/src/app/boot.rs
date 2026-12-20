@@ -1345,6 +1345,11 @@ pub(crate) unsafe fn construct(
     // the present gate merely to repaint itself.
     #[cfg(feature = "devtools")]
     let fps_shown = 0i32;
+    // The number is painted only when `/tmp/<app id>/plxnative-fpsdigits` is present at boot: a debug build
+    // that is lived with (not measured) should not wear a counter in the corner. The heartbeat's `fps=`
+    // does not depend on it.
+    #[cfg(feature = "devtools")]
+    let fps_digits = if !controlled { plx_base::devtrig::flag("fpsdigits") } else { true };
     // (media ns, SDL ticks) at the previous heartbeat, for `play=` below. `None` while
     // nothing is presenting, so the first beat of a playback reports no rate rather than a
     // fabricated one.
@@ -1543,6 +1548,8 @@ pub(crate) unsafe fn construct(
         loop_shown,
         #[cfg(feature = "devtools")]
         fps_shown,
+        #[cfg(feature = "devtools")]
+        fps_digits,
         play_prev,
         #[cfg(feature = "play-feed")]
         vpres_prev,

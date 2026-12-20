@@ -4758,6 +4758,7 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                 #[cfg(feature = "threadcheck")] boot_initial,
                 #[cfg(feature = "devtools")] buffer_flip_count,
                 #[cfg(feature = "devtools")] fps_shown,
+                #[cfg(feature = "devtools")] fps_digits,
                 .. } = &mut *app;
             let mut bridge = runtime.bridge(retained);
             plx_ui::profile::phase("profile.empty", || {});
@@ -4931,7 +4932,7 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                         // A supersampled simulator render (`surface::render_scale`) exists to be
                         // captured, so it leaves the diagnostic digits out of the picture.
                         #[cfg(feature = "devtools")]
-                        if plx_base::surface::render_scale() == 1 {
+                        if *fps_digits && plx_base::surface::render_scale() == 1 {
                             let fps_col = if *buffer_flip_count < 30 {
                                 plx_ui::theme::DIAG_FLIP_A
                             } else {
@@ -5671,6 +5672,8 @@ pub(in crate::app) mod lifecycle_regression_tests {
             loop_shown: Default::default(),
             #[cfg(feature = "devtools")]
             fps_shown: Default::default(),
+            #[cfg(feature = "devtools")]
+            fps_digits: Default::default(),
             play_prev: None,
             #[cfg(feature = "play-feed")]
             vpres_prev: Default::default(),

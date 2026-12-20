@@ -944,7 +944,8 @@ the pinned Sentry Native cross-build), and `sshpass` (Homebrew; deploy/run use y
   `$(strip $(shell tools/tv-config.sh host …))` and every ssh built from it fails against a live television.
   Full account (predates nightly): **`docs/two-installs.md`**.
 - **`RELEASE=1`** drops **all three** default cargo features: `devtools` (the on-screen counter — the
-  last completed `fps=` present window, held until an ordinary present repaints it; the feature is
+  last completed `fps=` present window, held until an ordinary present repaints it; painted only when
+  `plxnative-fpsdigits` was present at boot, or in a controlled/replay run; the feature is
   contracted to be draw-only and never wakes an idle screen) and `devtriggers` (the whole `/tmp` surface, the remote
   FIFO and the capture listener — see `rust-modules/src/dev.rs`),
   plus `threadcheck` (the main-thread violation checker). **It also decides WHICH VERSION

@@ -306,6 +306,10 @@ pub(crate) struct App {
     loop_shown: i32,
     #[cfg(feature = "devtools")]
     fps_shown: i32,
+    /// Is the FPS number painted? Off unless `plxnative-fpsdigits` existed at boot (`devtrig::flag`); the
+    /// heartbeat's `fps=` is logged either way.
+    #[cfg(feature = "devtools")]
+    fps_digits: bool,
     play_prev: Option<(i64, u32)>,
     /// The pipeline's `FRAMEREADY` counters at the last heartbeat line (`vtick=` and `vgap=` are
     /// differences of them).
