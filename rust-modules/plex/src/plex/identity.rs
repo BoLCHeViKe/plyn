@@ -168,27 +168,42 @@ pub fn model() -> &'static str {
 /// it acts on the codec profile, not on who built the set. See that method's doc for the split.
 pub const VENDOR: &str = "LG";
 
-/// Pure helper for [`device_name`]: formats `"Plyn (<model>)"` (or `"Plyn <flavour> (<model>)"`),
-/// falling back to `"LG TV"` when the probed model is empty or unsafe for HTTP headers.
+/// Pure helper for [`device_name`]: `"LG <model>"` (the shape Plex's own LG client uses, e.g.
+/// `"LG 65NANO916PA"`), with ` (<flavour>)` appended for a flavoured install other than the
+/// nightly, and `"LG TV"` when the probed model is empty or unsafe for HTTP headers.
+///
+/// The product (`Plyn`) travels in its own header, and Plex shows it beside this name
+/// (`Plyn — LG OLED55E9PLA`), so the name does not repeat it.
 fn format_device_name(flavour: Option<&str>, raw_model: &str) -> String {
-    let hw = sanitize_model(raw_model).unwrap_or("LG TV");
+    let hw = match sanitize_model(raw_model) {
+        None => VENDOR_TV_FALLBACK.to_owned(),
+        // Some firmwares already spell the model with its vendor; do not say it twice.
+        Some(m) if m.starts_with(VENDOR) => m.to_owned(),
+        Some(m) => format!("{VENDOR} {m}"),
+    };
     match flavour {
-        None => format!("Plyn ({hw})"),
-        Some(f) => format!("Plyn {f} ({hw})"),
+        // The app users get and the nightly (the build a person runs day to day) read plainly.
+        None | Some("nightly") => hw,
+        // Anything else (the developer's `debug`) says which install it is.
+        Some(f) => format!("{hw} ({f})"),
     }
 }
 
+/// What the name reads when the television's model is unknown.
+const VENDOR_TV_FALLBACK: &str = "LG TV";
+
 /// The FRIENDLY name, which is what a user actually reads in plex.tv's device list, in the
-/// server's Now Playing / Watch History, and in Plex Companion's cast target list. Names the app
-/// and this television's probed model (`"Plyn (OLED55C1)"`) when `/var/run/nyx/device_info.json`
-/// answered at boot, falling back to `"Plyn (LG TV)"` when unknown — so multiple LG TVs on the
-/// same server are distinguishable without ever claiming a room this app cannot see.
+/// server's Now Playing / Watch History, and in Plex Companion's cast target list. Names the
+/// vendor and this television's probed model (`"LG OLED55C1"`) when `/var/run/nyx/device_info.json`
+/// answered at boot, falling back to `"LG TV"` when unknown — so multiple LG TVs on the same
+/// server are distinguishable without ever claiming a room this app cannot see.
 ///
-/// **A flavoured install says so.** Two builds can sit on one television now
+/// **The developer's install says so.** Two builds can sit on one television
 /// ([`plx_base::paths::app_id`]) and they hold separate session files, so each mints its own
-/// `X-Plex-Client-Identifier` and each appears as its own authorized device. Without the suffix
-/// the account grows two entries spelled identically, and revoking "the one on the TV" is a
-/// coin flip. The shipped app's name stays plain so only flavoured builds carry a suffix.
+/// `X-Plex-Client-Identifier` and each appears as its own authorized device. The `debug` install
+/// carries a ` (debug)` suffix so it is told apart from the others. The app users get and the
+/// nightly share the plain name: a person who installs both sees two entries spelled alike, and
+/// can tell them apart by the client identifier in plex.tv's device page.
 ///
 /// Safe by boot order: `tv::probe_device()` runs before any Plex request or Companion startup.
 pub fn device_name() -> &'static str {
@@ -317,10 +332,12 @@ mod tests {
         assert_eq!(super::model(), super::MODEL);
         let name = super::device_name();
         match plx_base::paths::flavour() {
-            None => assert_eq!(name, "Plyn (LG TV)"),
+            // The app users get and the nightly (the daily driver) carry the plain name; any other
+            // flavour (the developer's `debug`) says which install it is.
+            None | Some("nightly") => assert_eq!(name, "LG TV"),
             Some(f) => assert!(name.contains(f), "{name:?} does not name the {f} install"),
         }
-        assert!(name.starts_with("Plyn"));
+        assert!(name.starts_with("LG"));
     }
 
     /// When the boot probe reads a television model from `/var/run/nyx/device_info.json`,
@@ -330,15 +347,12 @@ mod tests {
     fn probed_model_appears_in_model_and_device_name() {
         assert_eq!(super::model_from("OLED55C1"), "OLED55C1");
         assert_eq!(super::model_from("  49SM9000PLA  "), "49SM9000PLA");
-        assert_eq!(super::format_device_name(None, "OLED55C1"), "Plyn (OLED55C1)");
-        assert_eq!(
-            super::format_device_name(Some("Nightly"), "OLED55C1"),
-            "Plyn Nightly (OLED55C1)"
-        );
-        assert_eq!(
-            super::format_device_name(None, "  OLED65G4PSA  "),
-            "Plyn (OLED65G4PSA)"
-        );
+        assert_eq!(super::format_device_name(None, "OLED55C1"), "LG OLED55C1");
+        assert_eq!(super::format_device_name(Some("nightly"), "OLED55C1"), "LG OLED55C1");
+        assert_eq!(super::format_device_name(Some("debug"), "OLED55C1"), "LG OLED55C1 (debug)");
+        assert_eq!(super::format_device_name(None, "  OLED65G4PSA  "), "LG OLED65G4PSA");
+        // A model the firmware already spells with the vendor is not prefixed twice.
+        assert_eq!(super::format_device_name(None, "LG 65NANO916PA"), "LG 65NANO916PA");
     }
 
     /// Empty, whitespace-only, or control-character-bearing model values (e.g. header injection)
@@ -354,10 +368,10 @@ mod tests {
             "OLED\tC1",
         ] {
             assert_eq!(super::model_from(bad), super::MODEL, "bad={bad:?}");
-            assert_eq!(super::format_device_name(None, bad), "Plyn (LG TV)", "bad={bad:?}");
+            assert_eq!(super::format_device_name(None, bad), "LG TV", "bad={bad:?}");
             assert_eq!(
                 super::format_device_name(Some("Debug"), bad),
-                "Plyn Debug (LG TV)",
+                "LG TV (Debug)",
                 "bad={bad:?}"
             );
         }
