@@ -180,7 +180,9 @@ fn parse_hw(s: &str) -> Hardware {
             .to_string()
     };
     Hardware {
-        model: first(&["modelName", "model_name", "device_name"]),
+        // `product_id` is where webOS 4.5 names the model; its `device_name` is the platform
+        // codename (`o18`), so it only answers when nothing else does.
+        model: first(&["modelName", "model_name", "product_id", "device_name"]),
         board: first(&["boardType", "board_type", "platform_code", "chip_name"]),
         hw_revision: first(&["hardware_revision", "hardwareRevision", "hardware_version"]),
     }
@@ -1326,6 +1328,20 @@ mod tests {
         assert_eq!(parse_hw(camel).model, "OLED55C1");
         assert_eq!(parse_hw(camel).board, "k8hp");
         assert_eq!(parse_hw(camel).hw_revision, "2.0");
+    }
+
+    /// webOS 4.5's `device_info.json` carries the model as `product_id` and a platform codename
+    /// (`o18`) as `device_name`, with neither `modelName` nor `model_name`: the model must come
+    /// from `product_id`, not from the codename.
+    #[test]
+    fn a_firmware_that_names_the_model_product_id_is_read_from_it() {
+        let webos45 = r#"{"device_name":"o18","product_id":"OLED55E9PLA"}"#;
+        assert_eq!(parse_hw(webos45).model, "OLED55E9PLA");
+        // The spellings that name the model outright still win over it.
+        let both = r#"{"modelName":"OLED55C1","product_id":"other","device_name":"o22"}"#;
+        assert_eq!(parse_hw(both).model, "OLED55C1");
+        // With nothing else to go on, the old fallback still answers.
+        assert_eq!(parse_hw(r#"{"device_name":"o18"}"#).model, "o18");
     }
 
     /// Unknown is EMPTY, never a guess — and never a panic, since this runs during boot.
